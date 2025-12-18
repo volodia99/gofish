@@ -3815,7 +3815,7 @@ class imagecube(object):
     def cross_section(self, x0=0.0, y0=0.0, PA=0.0, mstar=1.0, dist=100.,
                       vlsr=None, grid=True, grid_spacing=None, downsample=1,
                       cylindrical_rotation=False, clip_noise=True, min_npnts=5,
-                      statistic='mean', mask_velocities=None):
+                      statistic='mean', mask_velocities=None, disk_region=None):
         """
         Return the cross section of the data following Dutrey et al. (2017).
         This yields ``I_nu(r, z)``. If ``grid=True`` then this will be gridded
@@ -3855,6 +3855,7 @@ class imagecube(object):
             mask_velocities (Optional[list of tuples]): List of
                 ``(v_min, v_max)`` tuples to mask (i.e. remove from the
                 averaging).
+            disk_region (Optional[str]): "p" focuses on x>0, "m" focuses on x<0, None averages in both regions. Default is None
         Returns:
             ndarray: Either two 1D arrays containing ``(r, z, I_nu)``, or, if
             ``grid=True``, two 1D arrays with the ``r`` and ``z`` axes and
@@ -3892,11 +3893,29 @@ class imagecube(object):
 
         # Transformation assuming cylindrical rotation.
 
-        R = np.power(sc.G * 1.9891e30 * mstar * (x_sky / v_sky)**2, 2./3.)
-        if not cylindrical_rotation:
-            R -= y_sky**2
-        R = np.sqrt(R) / sc.au / dist
-        Z = y_sky / sc.au / dist
+        if disk_region=="p":
+            keep_rad = x_sky>=0
+            keep_xaxis = self.xaxis>=0
+        elif disk_region=="m":
+            keep_rad = x_sky<=0
+            keep_xaxis = self.xaxis<=0
+
+        if disk_region is not None:
+            R = np.power(sc.G * 1.9891e30 * mstar * (x_sky[keep_rad] / v_sky[keep_rad])**2, 2./3.)
+            if not cylindrical_rotation:
+                R -= y_sky[keep_rad]**2
+            if disk_region=="p":
+                R = np.sqrt(R) / sc.au / dist
+            elif disk_region=="m":
+                R = - np.sqrt(R) / sc.au / dist
+            Z = y_sky[keep_rad] / sc.au / dist
+            I = I[keep_rad]
+        else:
+            R = np.power(sc.G * 1.9891e30 * mstar * (x_sky / v_sky)**2, 2./3.)
+            if not cylindrical_rotation:
+                R -= y_sky**2
+            R = np.sqrt(R) / sc.au / dist
+            Z = y_sky / sc.au / dist
 
         # Return the raw pixel values if necessary.
 
@@ -3925,10 +3944,16 @@ class imagecube(object):
 
         # Define the grids.
 
-        R_grid = self.xaxis.copy()[self.xaxis >= 0.0]
+        if disk_region is not None:
+            R_grid = self.xaxis.copy()[keep_xaxis]
+        else:
+            R_grid = self.xaxis.copy()[self.xaxis >= 0.0]
         R_grid = R_grid[np.argsort(R_grid)]
         if grid_spacing is not None:
-            R_grid = np.arange(0.0, R_grid[-1], grid_spacing)
+            if disk_region=="m":
+                R_grid = np.arange(R_grid[0], 0.0, grid_spacing)
+            else:
+                R_grid = np.arange(0.0, R_grid[-1], grid_spacing)
         R_bins = self.radial_sampling(rvals=R_grid)[0]
         Z_grid = self.yaxis.copy()
         if grid_spacing is not None:
